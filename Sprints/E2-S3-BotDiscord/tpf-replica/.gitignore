@@ -1,0 +1,13 @@
+target/
+out/
+.idea/
+*.iml
+.vscode/
+.DS_Store
+
+# Dados locais de cada réplica (chaves privadas, chunks e eventos)
+dados-*/
+eventos-*.txt
+
+# Configurações locais do IntelliJ (podem ter tokens)
+/.run/
