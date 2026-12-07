@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bot Discord · Replicação e recuperação em movimento</title>
+    <style>
+        :root {
+            color-scheme: light;
+            --page: #f3f5ef;
+            --paper: #fff;
+            --ink: #162d28;
+            --muted: #495f55;
+            --line: #cbd6cc;
+            --green: #165746;
+            --soft-green: #e4f2e8;
+            --blue: #175c92;
+            --warm: #fbefd0;
+            --red: #7e332c;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--page);
+            color: var(--ink);
+            font: 1rem/1.5 system-ui, sans-serif;
+        }
+
+        main { width: min(74rem, calc(100% - 2rem)); margin: auto; padding: 2.7rem 0 3rem; }
+        h1, h2, h3, p { margin: 0; }
+        h1 { font-size: clamp(2.15rem, 6vw, 4.2rem); letter-spacing: -.055em; line-height: 1.03; }
+        h2 { font-size: 1.45rem; line-height: 1.2; }
+        h3 { font-size: 1.03rem; }
+        a { color: var(--green); text-underline-offset: .15em; }
+        code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+        :focus-visible { outline: 3px solid #146bac; outline-offset: 3px; }
+        header > p, .intro { margin-top: .55rem; color: var(--muted); }
+        .panel {
+            margin-top: 1.4rem;
+            padding: clamp(1rem, 3vw, 1.65rem);
+            border: 1px solid var(--line);
+            border-radius: 1rem;
+            background: var(--paper);
+        }
+
+        .player-head, .controls, .summary { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; }
+        .player-head { justify-content: space-between; }
+        button, select {
+            min-height: 2.55rem;
+            padding: .45rem .7rem;
+            border: 1px solid #879d90;
+            border-radius: .5rem;
+            background: var(--paper);
+            color: var(--ink);
+            font: inherit;
+        }
+
+        button, select { cursor: pointer; }
+        button:hover, select:hover { background: var(--soft-green); }
+        #pause { min-width: 6rem; }
+        .progress { display: flex; align-items: center; gap: .65rem; margin: .85rem 0 1.15rem; }
+        progress { flex: 1; min-width: 0; height: .66rem; accent-color: var(--green); }
+        #time { font: .85rem ui-monospace, monospace; color: var(--muted); }
+        .scene-caption { min-height: 4.7rem; }
+        #description { margin-top: .2rem; color: var(--muted); }
+
+        .diagram {
+            display: grid;
+            grid-template-columns: minmax(0, .85fr) minmax(4.5rem, 1fr) minmax(0, 1.35fr);
+            grid-template-rows: repeat(5, minmax(3rem, auto));
+            gap: .38rem 0;
+            margin: .5rem 0 .9rem;
+        }
+
+        .node {
+            display: grid;
+            align-content: center;
+            gap: .12rem;
+            min-width: 0;
+            padding: .52rem .68rem;
+            border: 1px solid var(--line);
+            border-radius: .55rem;
+            background: #f6f8f5;
+            overflow-wrap: anywhere;
+        }
+
+        .node small { color: var(--muted); }
+        .leader { grid-column: 1; grid-row: 1 / -1; align-self: stretch; background: #edf3ee; }
+        .leader ol { margin: .55rem 0 0; padding: 0; list-style: none; font-size: .82em; }
+        .leader li { padding: .18rem .3rem; border-left: 2px solid var(--line); color: var(--muted); }
+        .leader li[aria-current="step"] {
+            border-color: var(--green);
+            background: var(--soft-green);
+            color: var(--ink);
+            font-weight: 650;
+            animation: highlight .7s ease-out;
+        }
+
+        @keyframes highlight {
+            from { background: #acd8b7; }
+        }
+
+        .endpoint { grid-column: 3; grid-row: var(--row); }
+        .endpoint[data-state="ok"] { background: var(--soft-green); border-color: #9fbfa9; }
+        .endpoint[data-state="warn"] { background: var(--warm); border-color: #c5a861; }
+        .endpoint[data-state="down"] { background: #f8e9e6; border-color: #d3a39c; color: var(--red); }
+        .endpoint[data-state="idle"] { background: #f6f7f5; }
+        .wire {
+            position: relative;
+            grid-column: 2;
+            grid-row: var(--row);
+            min-width: 0;
+            align-self: stretch;
+            overflow: hidden;
+        }
+
+        .wire::before {
+            content: "";
+            position: absolute;
+            inset: 56% 0 auto;
+            border-top: 2px solid #c6d3c8;
+        }
+
+        .wire[data-active="true"]::before { border-color: var(--blue); }
+        .message {
+            position: absolute;
+            inset: auto 0 47%;
+            text-align: center;
+            color: var(--blue);
+            font: 650 clamp(.62rem, 1.6vw, .83rem)/1.1 ui-monospace, monospace;
+        }
+
+        .packet {
+            position: absolute;
+            top: 56%;
+            left: 0;
+            width: .68rem;
+            aspect-ratio: 1;
+            background: var(--blue);
+            border: 2px solid white;
+            border-radius: 50%;
+            box-shadow: 0 0 0 1px var(--blue);
+            animation: send 1.45s linear infinite;
+        }
+
+        .packet[data-direction="in"] { animation-direction: reverse; }
+        #player[data-playing="false"] .packet { animation-play-state: paused; }
+        @keyframes send {
+            from { left: 0; transform: translate(0, -50%); }
+            to { left: 100%; transform: translate(-100%, -50%); }
+        }
+
+        .summary > span { padding: .25rem .55rem; border-radius: .35rem; background: #edf2ed; }
+        #catalog-state[data-durable="true"] { background: var(--soft-green); color: var(--green); font-weight: 680; }
+        .detail-grid { display: grid; grid-template-columns: .9fr 1.4fr; gap: 1rem; margin-top: 1rem; }
+        .detail-grid > div { min-width: 0; }
+        .timeline { margin: .4rem 0 0; padding: 0; list-style: none; }
+        .timeline li { padding: .13rem .38rem; border-left: 2px solid var(--line); font-size: .88rem; color: var(--muted); }
+        .timeline li[aria-current="step"] { border-color: var(--green); background: var(--soft-green); font-weight: 650; color: var(--ink); }
+        #events {
+            min-height: 6.1rem;
+            margin: .4rem 0 0;
+            padding: .6rem .8rem;
+            border-radius: .55rem;
+            background: #1b322b;
+            color: #ecf5ee;
+            list-style: none;
+            font: .84rem/1.55 ui-monospace, monospace;
+        }
+
+        #events li { overflow-wrap: anywhere; }
+        #events li:last-child { color: #b7efce; }
+        .scenarios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin-top: 1rem; }
+        .scenario { padding: .8rem; border: 1px solid var(--line); border-radius: .55rem; }
+        .scenario p { margin-top: .4rem; }
+        .scenario p:last-child { color: var(--muted); }
+        footer { margin-top: 1.1rem; }
+
+        @media (max-width: 610px) {
+            main { padding-top: 1.65rem; }
+            .scene-caption { min-height: 0; }
+            .diagram { grid-template-columns: minmax(0, 1fr) minmax(4.2rem, .7fr) minmax(0, 1.3fr); font-size: .87rem; }
+            .node { padding: .35rem .4rem; }
+            .scenarios { grid-template-columns: 1fr; }
+        }
+
+        @media (max-width: 390px) {
+            .detail-grid { grid-template-columns: 1fr; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .packet { animation: none; left: 50%; transform: translate(-50%, -50%); }
+            .leader li[aria-current="step"] { animation: none; }
+        }
+    </style>
+</head>
+<body>
+    <main>
+        <header>
+            <h1>Bot Discord em rede</h1>
+            <p>Acompanha uma escrita, a reposição de uma cópia e a recuperação do líder nos três computadores.</p>
+        </header>
+
+        <section class="panel" id="player" data-playing="true" aria-labelledby="player-title">
+            <div class="player-head">
+                <h2 id="player-title">Escrita, manutenção e recuperação</h2>
+                <div class="controls">
+                    <button id="pause" type="button">Pausar</button>
+                    <button id="restart" type="button">Repetir</button>
+                    <label for="speed">Velocidade</label>
+                    <select id="speed">
+                        <option value="0.5">0,5×</option>
+                        <option value="1" selected>1×</option>
+                        <option value="2">2×</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="progress">
+                <progress id="progress" value="0" max="1" aria-label="Progresso da animação"></progress>
+                <span id="time" aria-hidden="true">0 s</span>
+            </div>
+
+            <div class="scene-caption" aria-live="polite" aria-atomic="true">
+                <h3 id="stage-title">Autenticar as réplicas</h3>
+                <p id="description">As réplicas A, B e C provam a sua identidade ao hub.</p>
+            </div>
+
+            <div class="diagram" aria-label="Ligações entre o líder e os outros processos">
+                <article class="node leader">
+                    <strong>Líder e hub</strong>
+                    <small>PC do líder · TCP 8765</small>
+                    <small id="leader-state">Sessões WebSocket</small>
+                    <ol id="pipeline" aria-label="Operações no líder">
+                        <li data-operation="journal">Gravar no diário</li>
+                        <li data-operation="seal">Selar e cifrar</li>
+                        <li data-operation="store">Enviar a cópia</li>
+                        <li data-operation="catalog">Atualizar o catálogo</li>
+                        <li data-operation="repair">Repor cópias</li>
+                        <li data-operation="restore">Recuperar registos</li>
+                    </ol>
+                </article>
+                <div class="wire" style="--row: 1" data-lane="discord"><span class="message"></span></div>
+                <article class="node endpoint" style="--row: 1">
+                    <strong>Discord</strong>
+                    <small>Comandos e respostas</small>
+                </article>
+                <div class="wire" style="--row: 2" data-lane="A"><span class="message"></span></div>
+                <article class="node endpoint" style="--row: 2" data-replica="A">
+                    <strong>Réplica A</strong>
+                    <small>PC extra 1</small>
+                    <small data-state-text>A ligar</small>
+                </article>
+                <div class="wire" style="--row: 3" data-lane="B"><span class="message"></span></div>
+                <article class="node endpoint" style="--row: 3" data-replica="B">
+                    <strong>Réplica B</strong>
+                    <small>PC extra 2</small>
+                    <small data-state-text>A ligar</small>
+                </article>
+                <div class="wire" style="--row: 4" data-lane="C"><span class="message"></span></div>
+                <article class="node endpoint" style="--row: 4" data-replica="C">
+                    <strong>Réplica C</strong>
+                    <small>PC do líder</small>
+                    <small data-state-text>A ligar</small>
+                </article>
+                <div class="wire" style="--row: 5" data-lane="D"><span class="message"></span></div>
+                <article class="node endpoint" style="--row: 5" data-replica="D">
+                    <strong>Réplica D</strong>
+                    <small>PC do líder</small>
+                    <small data-state-text>Por arrancar</small>
+                </article>
+            </div>
+
+            <div class="summary">
+                <span>Alvo · R = 3</span>
+                <span id="acks">ACK desta escrita · 0 / 3</span>
+                <span id="catalog-state">Sem chunk</span>
+            </div>
+
+            <div class="detail-grid">
+                <div>
+                    <h3>Etapas</h3>
+                    <ol id="timeline" class="timeline"></ol>
+                </div>
+                <div>
+                    <h3>Eventos do exemplo</h3>
+                    <ol id="events"></ol>
+                </div>
+            </div>
+            <noscript>Ativa JavaScript para ver a animação.</noscript>
+        </section>
+
+        <section class="panel" aria-labelledby="sprint-title">
+            <h2 id="sprint-title">O que observar na demonstração</h2>
+            <p class="intro">Compara as cenas ilustrativas com os eventos do ensaio no teu PC. Os relógios e o ID c1 são exemplos.</p>
+            <div class="scenarios">
+                <article class="scenario">
+                    <h3>Manutenção das cópias</h3>
+                    <p>A perdeu a ligação depois de confirmar c1. D está disponível.</p>
+                    <p>SUBREPLICADO abre a investigação. REPARACAO indica o envio de uma substituição e o ACK confirma o destino. Um inventário no regresso pode revelar uma quarta cópia, removida por DELETE.</p>
+                </article>
+                <article class="scenario">
+                    <h3>Recuperação parcial</h3>
+                    <p>O líder continua disponível e alguém pede os LSN 40 a 45. Uma das cópias está corrompida.</p>
+                    <p>O líder verifica o hash antes da tag GCM, ignora a cópia inválida e tenta outra. Um timeout apenas passa à candidata seguinte.</p>
+                </article>
+                <article class="scenario">
+                    <h3>Recuperação total</h3>
+                    <p>O disco do líder perdeu-se. Ficaram disponíveis a chave mestra, a lista de réplicas e os ficheiros das réplicas.</p>
+                    <p>O líder aceita a versão mais alta que autentica. Usa os inventários, abre os chunks das réplicas e prepara o diário e o catálogo antes de aceitar novos registos.</p>
+                </article>
+            </div>
+        </section>
+
+        <footer><a href="README.md">Guia para testar nos três computadores</a></footer>
+    </main>
+
+    <script>
+        'use strict';
+
+        // Exemplo ilustrativo do Sprint 4 com tempos abreviados e uma falha controlada.
+        const stages = [
+            {
+                title: 'Autenticar as réplicas',
+                description: 'A, B e C ligam ao hub. Cada réplica responde ao desafio do líder com uma prova assinada.',
+                leader: 'Sessões WebSocket',
+                traffic: { A: ['← PROVA', 'in'], B: ['← PROVA', 'in'], C: ['← PROVA', 'in'] },
+                events: ['AUTENTICADA A', 'AUTENTICADA B', 'AUTENTICADA C'],
+                ms: 4600,
+            },
+            {
+                title: 'Receber sinais de atividade',
+                description: 'Os heartbeats anunciam ocupação e quota. O líder já vê A, B e C em VIVA.',
+                leader: 'Registo de réplicas',
+                traffic: { A: ['← HB', 'in'], B: ['← HB', 'in'], C: ['← HB', 'in'] },
+                events: ['ESTADO A, B e C → VIVA'],
+                ms: 3800,
+            },
+            {
+                title: 'Guardar um registo',
+                description: 'O Discord envia /registar. O líder atribui o LSN 42 e grava o texto no diário antes de o confirmar.',
+                leader: 'registos.log · LSN 42',
+                operation: 'journal',
+                traffic: { discord: ['← /registar', 'in'] },
+                events: ['REGISTO lsn=42'],
+                ms: 4200,
+            },
+            {
+                title: 'Selar e cifrar o chunk',
+                description: 'Ao vencer o prazo do chunk aberto, o líder serializa, acrescenta padding e cifra. c1 representa o hash do texto cifrado.',
+                leader: 'selados/ e catalogo.txt',
+                operation: 'seal',
+                events: ['SELADO c1 · inclui LSN 42'],
+                ms: 4800,
+            },
+            {
+                title: 'Enviar o chunk',
+                description: 'O líder reserva espaço e publica STORE nas três réplicas disponíveis. Cada processo grava o binário cifrado e o cabeçalho.',
+                leader: '3 destinos reservados',
+                operation: 'store',
+                traffic: { A: ['STORE →', 'out'], B: ['STORE →', 'out'], C: ['STORE →', 'out'] },
+                events: ['STORE c1 → A, B e C'],
+                ms: 4800,
+            },
+            {
+                title: 'Receber o primeiro ACK',
+                description: 'A confirma a escrita. O líder valida o ACK e associa essa cópia ao chunk no catálogo.',
+                leader: 'catalogo.txt · A',
+                operation: 'catalog',
+                traffic: { A: ['← ACK', 'in'] },
+                events: ['ACK c1 A'],
+                ms: 3300,
+            },
+            {
+                title: 'Atingir DURAVEL',
+                description: 'B confirma a segunda cópia. O chunk já é DURAVEL, embora o alvo de três cópias ainda esteja em aberto.',
+                leader: 'catalogo.txt · A, B',
+                operation: 'catalog',
+                traffic: { B: ['← ACK', 'in'] },
+                events: ['ACK c1 B', 'DURAVEL c1'],
+                ms: 4500,
+            },
+            {
+                title: 'Completar as três cópias',
+                description: 'C confirma a terceira cópia. Os dois PCs extra já têm no disco o mesmo binário cifrado que o líder enviou.',
+                leader: 'catalogo.txt · A, B, C',
+                operation: 'catalog',
+                traffic: { C: ['← ACK', 'in'] },
+                events: ['ACK c1 C'],
+                ms: 4000,
+            },
+            {
+                title: 'Ligar a quarta réplica',
+                description: 'D entra no grupo depois da primeira escrita. Está disponível para novas escritas, enquanto c1 tem três ACK.',
+                leader: '4 réplicas ativas',
+                traffic: { D: ['← HB', 'in'] },
+                events: ['AUTENTICADA D', 'ESTADO D → VIVA'],
+                ms: 3900,
+            },
+            {
+                title: 'Detetar a falha de A',
+                description: 'A deixa de enviar heartbeats. Ao fim de 6 s de silêncio, a configuração padrão classifica-a como SUSPEITA.',
+                leader: 'A sem heartbeat',
+                traffic: { B: ['← HB', 'in'], C: ['← HB', 'in'], D: ['← HB', 'in'] },
+                events: ['ESTADO A VIVA → SUSPEITA'],
+                ms: 4300,
+            },
+            {
+                title: 'Passar A a MORTA',
+                description: 'Aos 10 s de silêncio, A passa a MORTA. A cópia de A deixa de contar. O líder começa a procurar uma substituição para voltar a R = 3.',
+                leader: 'Último estado de A · MORTA',
+                traffic: { B: ['← HB', 'in'], C: ['← HB', 'in'], D: ['← HB', 'in'] },
+                events: ['ESTADO A SUSPEITA → MORTA'],
+                ms: 4500,
+                catalog: '2 cópias utilizáveis',
+            },
+            {
+                title: 'Reparar a cópia em falta',
+                description: 'O líder pede o binário a B porque já não tem o ficheiro em selados/. Verifica o hash antes de enviar STORE para D.',
+                operation: 'repair',
+                leader: 'Fila de reparação · c1',
+                traffic: { B: ['← DATA', 'in'], D: ['STORE →', 'out'] },
+                events: ['SUBREPLICADO c1 · 2/3', 'FETCH c1 → B', 'REPARACAO c1 · B → D'],
+                catalog: 'Reparação em curso',
+                ms: 4900,
+            },
+            {
+                title: 'Confirmar a reparação e publicar manifesto',
+                description: 'O ACK de D volta a completar três cópias utilizáveis. O líder distribui uma imagem cifrada e versionada do catálogo.',
+                operation: 'catalog',
+                leader: 'Manifesto cifrado v3',
+                traffic: { B: ['MANIFESTO →', 'out'], D: ['← ACK', 'in'] },
+                events: ['ACK c1 D', 'MANIFESTO v3'],
+                catalog: '3 cópias utilizáveis',
+                replicaStates: { D: ['VIVA · cópia confirmada', 'ok'] },
+                ms: 4600,
+            },
+            {
+                title: 'Processar o regresso de A',
+                description: 'A regressa com c1 e anuncia o seu inventário. Há quatro cópias. O líder remove a da réplica com menos espaço livre neste exemplo.',
+                operation: 'repair',
+                leader: 'Inventário de A · excesso',
+                traffic: { A: ['← INVENTÁRIO', 'in'], C: ['DELETE →', 'out'] },
+                events: ['REGRESSO A', 'INVENTARIO A', 'EXCESSO c1 · 4 cópias', 'REMOVIDO c1 C'],
+                catalog: '3 cópias após DELETE',
+                replicaStates: { A: ['VIVA · voltou com c1', 'ok'], C: ['VIVA · cópia removida', 'ok'], D: ['VIVA · cópia confirmada', 'ok'] },
+                ms: 4900,
+            },
+            {
+                title: 'Recuperar um intervalo',
+                description: 'O líder pede c1 às réplicas. A cópia de A falha a verificação de integridade. O líder abre a cópia válida de B e devolve só os LSN pedidos.',
+                operation: 'restore',
+                leader: '/recuperar 40 45',
+                traffic: { A: ['← DATA', 'in'], B: ['← DATA', 'in'], discord: ['LSN →', 'out'] },
+                events: ['FETCH c1 → A', 'INTEGRIDADE c1 A', 'FETCH c1 → B', '/recuperar · intervalo 40–45'],
+                catalog: 'Leitura a partir das réplicas',
+                replicaStates: { A: ['VIVA · cópia inválida', 'warn'], C: ['VIVA · sem cópia', 'idle'], D: ['VIVA · cópia confirmada', 'ok'] },
+                ms: 5800,
+            },
+            {
+                title: 'Arrancar depois da perda do disco',
+                description: 'O líder arranca com master.key e replicas.txt. A oferece v1 e B oferece v3. O líder autentica os envelopes e escolhe v3.',
+                operation: 'restore',
+                leader: 'A recolher manifestos',
+                traffic: { A: ['← v1', 'in'], B: ['← v3', 'in'], D: ['← v3', 'in'] },
+                events: ['MANIFESTO? → tpf-ctl', 'MANIFESTO_ANTIGO v1', 'MANIFESTO_ESCOLHIDO v3'],
+                catalog: 'A reconstruir',
+                replicaStates: { A: ['VIVA · manifesto v1', 'warn'], B: ['VIVA · manifesto v3', 'ok'], C: ['VIVA', 'ok'], D: ['VIVA · manifesto v3', 'ok'] },
+                ms: 5800,
+            },
+            {
+                title: 'Reconstituir o diário e o catálogo',
+                description: 'O líder cruza os inventários, abre os chunks válidos e grava novamente o diário e o catálogo. A próxima escrita recebe o LSN seguinte.',
+                operation: 'restore',
+                leader: 'registos.log e catalogo.txt',
+                traffic: { A: ['← INVENTÁRIO', 'in'], B: ['← DATA', 'in'], D: ['← DATA', 'in'] },
+                events: ['INVENTARIO? → tpf-ctl', 'FETCH dos chunks duráveis', 'RECUPERADO · 1–90', 'Próximo LSN · 91'],
+                catalog: 'Catálogo recuperado',
+                replicaStates: { A: ['VIVA · inventário recebido', 'ok'], B: ['VIVA · origem dos dados', 'ok'], C: ['VIVA', 'ok'], D: ['VIVA · origem dos dados', 'ok'] },
+                ms: 5700,
+            },
+        ];
+
+        const player = document.getElementById('player');
+        const get = (id) => document.getElementById(id);
+        const title = get('stage-title');
+        const description = get('description');
+        const progress = get('progress');
+        const timeLabel = get('time');
+        const pause = get('pause');
+        const speed = get('speed');
+        const network = [...document.querySelectorAll('[data-lane]')];
+        const replicas = [...document.querySelectorAll('[data-replica]')];
+        const operations = [...get('pipeline').children];
+        const timeline = stages.map(({ title }) => {
+            const item = document.createElement('li');
+            item.textContent = title;
+            get('timeline').append(item);
+            return item;
+        });
+
+        let duration = 0;
+        const ends = stages.map(({ ms }) => {
+            duration += ms;
+            return duration;
+        });
+
+        let elapsed = 0;
+        let previousTick = null;
+        let frame = null;
+        let currentStage = -1;
+        let playing = true;
+
+        function updatePacket(wire, traffic) {
+            wire.dataset.active = Boolean(traffic);
+            wire.querySelector('.message').textContent = traffic?.[0] ?? '';
+            wire.querySelector('.packet')?.remove();
+
+            if (traffic) {
+                const packet = document.createElement('span');
+                packet.className = 'packet';
+                packet.dataset.direction = traffic[1];
+                packet.setAttribute('aria-hidden', 'true');
+                wire.append(packet);
+            }
+        }
+
+        function renderStage(index) {
+            const stage = stages[index];
+            currentStage = index;
+            title.textContent = stage.title;
+            description.textContent = stage.description;
+            get('leader-state').textContent = stage.leader;
+            for (const operation of operations) {
+                if (operation.dataset.operation === stage.operation) {
+                    operation.setAttribute('aria-current', 'step');
+                } else {
+                    operation.removeAttribute('aria-current');
+                }
+            }
+            const acks = Math.max(0, Math.min(3, index - 4));
+            const catalog = get('catalog-state');
+            get('acks').textContent = `ACK desta escrita · ${acks} / 3`;
+            catalog.textContent = stage.catalog ?? (acks >= 2 ? 'DURAVEL' : ['Sem chunk', 'Sem chunk', 'Chunk aberto'][index] ?? 'SELADO');
+            catalog.dataset.durable = acks >= 2;
+
+            for (const wire of network) {
+                updatePacket(wire, stage.traffic?.[wire.dataset.lane]);
+            }
+
+            replicas.forEach((card, position) => {
+                let state = index === 0 ? 'Em autenticação' : 'VIVA';
+                let colour = index === 0 ? 'idle' : 'ok';
+
+                if (position === 3 && index < 8) {
+                    state = 'Por arrancar';
+                    colour = 'idle';
+                } else if (position === 0 && index >= 9) {
+                    state = index === 9 ? 'SUSPEITA' : 'MORTA';
+                    colour = index === 9 ? 'warn' : 'down';
+                } else if (position < acks) {
+                    state = 'VIVA · cópia confirmada';
+                } else if (index >= 4 && position < 3) {
+                    state = 'VIVA · à espera de ACK';
+                }
+
+                const definido = stage.replicaStates?.[card.dataset.replica];
+                if (definido) [state, colour] = definido;
+
+                card.dataset.state = colour;
+                card.querySelector('[data-state-text]').textContent = state;
+            });
+
+            timeline.forEach((item, position) => {
+                if (position === index) {
+                    item.setAttribute('aria-current', 'step');
+                } else {
+                    item.removeAttribute('aria-current');
+                }
+            });
+
+            const recent = stages.slice(0, index + 1).flatMap(({ events }) => events).slice(-5);
+            get('events').replaceChildren(...recent.map((event) => {
+                const item = document.createElement('li');
+                item.textContent = event;
+                return item;
+            }));
+        }
+
+        function updateProgress() {
+            const index = ends.findIndex((end) => elapsed < end);
+            const nextStage = index < 0 ? stages.length - 1 : index;
+
+            if (nextStage !== currentStage) {
+                renderStage(nextStage);
+            }
+
+            progress.value = elapsed;
+            const time = `${Math.floor(elapsed / 1000)} / ${Math.floor(duration / 1000)} s`;
+            if (timeLabel.textContent !== time) {
+                timeLabel.textContent = time;
+            }
+        }
+
+        function tick(now) {
+            frame = null;
+            if (!playing) {
+                return;
+            }
+
+            if (previousTick !== null) {
+                elapsed = Math.min(duration, elapsed + (now - previousTick) * Number(speed.value));
+                updateProgress();
+            }
+            previousTick = now;
+
+            if (elapsed === duration) {
+                setPlaying(false);
+            } else {
+                frame = requestAnimationFrame(tick);
+            }
+        }
+
+        function setPlaying(value) {
+            playing = value;
+            player.dataset.playing = value;
+            pause.textContent = value ? 'Pausar' : elapsed === duration ? 'Reproduzir' : 'Retomar';
+            previousTick = null;
+
+            if (frame !== null) {
+                cancelAnimationFrame(frame);
+                frame = null;
+            }
+            if (value) {
+                frame = requestAnimationFrame(tick);
+            }
+        }
+
+        function restart() {
+            elapsed = 0;
+            updateProgress();
+            setPlaying(true);
+        }
+
+        pause.addEventListener('click', () => {
+            if (elapsed === duration) {
+                restart();
+            } else {
+                setPlaying(!playing);
+            }
+        });
+        get('restart').addEventListener('click', restart);
+        document.addEventListener('visibilitychange', () => {
+            previousTick = null;
+        });
+
+        progress.max = duration;
+        updateProgress();
+        setPlaying(true);
+    </script>
+</body>
+</html>
